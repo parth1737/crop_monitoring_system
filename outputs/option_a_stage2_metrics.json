@@ -1,0 +1,98 @@
+{
+    "architecture": "YOLOv8n-cls (soybean-backbone transfer)",
+    "img_size": 224,
+    "epochs": 25,
+    "training_minutes": 22.84,
+    "class_names": [
+        "Caterpillar_Pest_Attack",
+        "Healthy",
+        "Rust",
+        "Spectoria_Brown_Spot",
+        "frog_eye",
+        "mosaic"
+    ],
+    "valid_metrics": {
+        "top1_accuracy": 0.734,
+        "macro_f1": 0.7286,
+        "per_class": {
+            "Caterpillar_Pest_Attack": {
+                "precision": 0.7483,
+                "recall": 0.5944,
+                "f1": 0.6625,
+                "support": 180
+            },
+            "Healthy": {
+                "precision": 0.9597,
+                "recall": 0.9917,
+                "f1": 0.9754,
+                "support": 120
+            },
+            "Rust": {
+                "precision": 0.8524,
+                "recall": 0.6755,
+                "f1": 0.7537,
+                "support": 265
+            },
+            "Spectoria_Brown_Spot": {
+                "precision": 0.6083,
+                "recall": 0.6239,
+                "f1": 0.616,
+                "support": 117
+            },
+            "frog_eye": {
+                "precision": 0.5,
+                "recall": 0.8108,
+                "f1": 0.6186,
+                "support": 74
+            },
+            "mosaic": {
+                "precision": 0.6867,
+                "recall": 0.8143,
+                "f1": 0.7451,
+                "support": 210
+            }
+        }
+    },
+    "test_metrics": {
+        "top1_accuracy": 0.7315,
+        "macro_f1": 0.7257,
+        "per_class": {
+            "Caterpillar_Pest_Attack": {
+                "precision": 0.6753,
+                "recall": 0.5909,
+                "f1": 0.6303,
+                "support": 88
+            },
+            "Healthy": {
+                "precision": 0.9589,
+                "recall": 1.0,
+                "f1": 0.979,
+                "support": 70
+            },
+            "Rust": {
+                "precision": 0.8302,
+                "recall": 0.6718,
+                "f1": 0.7426,
+                "support": 131
+            },
+            "Spectoria_Brown_Spot": {
+                "precision": 0.629,
+                "recall": 0.6393,
+                "f1": 0.6341,
+                "support": 61
+            },
+            "frog_eye": {
+                "precision": 0.5574,
+                "recall": 0.7234,
+                "f1": 0.6296,
+                "support": 47
+            },
+            "mosaic": {
+                "precision": 0.6833,
+                "recall": 0.8039,
+                "f1": 0.7387,
+                "support": 102
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+{
+    "num_test_images": 138,
+    "baseline_yolov8n": {
+        "image_any_match_acc": 0.8478,
+        "image_exact_match_acc": 0.5507,
+        "mean_latency_ms": 33.42,
+        "fps": 29.92
+    },
+    "option_a_two_stage": {
+        "image_any_match_acc": 0.7464,
+        "image_exact_match_acc": 0.6304,
+        "mean_latency_ms": 36.31,
+        "fps": 27.54
+    },
+    "drone_stream_simulation": {
+        "input_video": "C:\\Users\\ASUS\\Downloads\\ADRI\\crop_monitoring_system\\outputs\\simulated_drone_flight.mp4",
+        "annotated_output": "C:\\Users\\ASUS\\Downloads\\ADRI\\crop_monitoring_system\\outputs\\simulated_drone_annotated.mp4",
+        "stream_elapsed_sec": 6.18
+    }
+}

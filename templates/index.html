@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Soybean Leaf Disease Bounding Box Detection</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>🍃 Soybean Leaf <span>Disease AI Detector</span></h1>
+            <p>Phase 1 & Phase 2: YOLOv8 Bounding Box Detection for Infected Soybean Leaves</p>
+        </header>
+
+        <!-- Action Bar -->
+        <div class="action-bar">
+            <div class="status-badge">
+                <div class="dot"></div>
+                <span>{{ engine_label | default('YOLOv8 Model Ready') }}</span>
+            </div>
+            <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                <select id="engine-mode-select" style="background: #101d15; color: #ecf0f1; border: 1px solid var(--border-color); padding: 0.7rem 0.9rem; border-radius: 10px; font-weight: 500;">
+                    <option value="auto">🤖 Auto (UAV Aerial / Close-Up)</option>
+                    <option value="uav">🛰️ UAV 4K Aerial Canopy (91.7%)</option>
+                    <option value="option_a">🍃 Close-Up Leaf (Option A 2-Stage)</option>
+                </select>
+                <button class="btn-secondary" onclick="loadDemoImages()">⚡ Load 5 Demo Images</button>
+                <button class="btn-secondary" onclick="clearAllSlots()">🧹 Clear All</button>
+                <button class="btn-primary" onclick="runAllDiagnostics()">
+                    <span>🚀 Run YOLOv8 Disease Detection</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Real-Time Drone Stream & Drag-and-Drop Video Upload Panel -->
+        <div class="result-card" style="margin-bottom: 2.5rem;">
+            <div class="result-header" style="flex-wrap: wrap; gap: 1rem;">
+                <div>
+                    <h3>🛰️ Real-Time Drone Video Stream & Drag-and-Drop Video Detector</h3>
+                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.25rem;">Drag &amp; drop a recorded drone crop video or stream live from RTSP/UDP/webcam with Option A disease detection.</p>
+                </div>
+                <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                    <select id="drone-source-select" onchange="toggleCustomSource()" style="background: #101d15; color: #ecf0f1; border: 1px solid var(--border-color); padding: 0.65rem 0.9rem; border-radius: 10px;">
+                        <option value="demo">Simulated UAV Drone Flight (720p Aerial)</option>
+                        <option value="0">Webcam / USB Receiver (0)</option>
+                        <option value="custom">Custom RTSP / UDP / Video Path</option>
+                    </select>
+                    <input id="drone-custom-source" type="text" placeholder="rtsp://... or C:\path\flight.mp4" style="display: none; background: #101d15; color: #ecf0f1; border: 1px solid var(--border-color); padding: 0.65rem 0.9rem; border-radius: 10px; min-width: 240px;">
+                    <button class="btn-primary" id="btn-drone-start" onclick="startDroneStream()">▶ Start Live Stream</button>
+                    <button class="btn-secondary" id="btn-drone-replay" onclick="replayDroneVideo()" style="display: none;">🔁 Replay</button>
+                    <button class="btn-secondary" id="btn-drone-stop" onclick="stopDroneStream()" style="display: none;">⏹ Stop</button>
+                </div>
+            </div>
+
+            <!-- Dedicated Drag & Drop Video Upload Box -->
+            <div id="video-dropzone" class="video-dropzone" onclick="triggerVideoUpload()">
+                <input id="drone-video-file" type="file" accept="video/*,.mp4,.avi,.mov,.mkv,.webm,.m4v" style="display: none;" onchange="handleVideoSelect(event)">
+                <div class="vd-icon">🎬</div>
+                <div class="vd-title" id="video-dropzone-title">Drag &amp; Drop Drone Video Here, or Click to Browse</div>
+                <div class="vd-subtitle" id="video-dropzone-subtitle">Instant soybean leaf disease bounding boxes, multi-frame tracking &amp; pesticide summary</div>
+                <div class="video-format-pills">
+                    <span class="video-format-pill">MP4</span>
+                    <span class="video-format-pill">AVI</span>
+                    <span class="video-format-pill">MOV</span>
+                    <span class="video-format-pill">MKV</span>
+                    <span class="video-format-pill">WEBM</span>
+                </div>
+                <div class="upload-progress-wrap" id="video-upload-progress">
+                    <div class="upload-progress-track">
+                        <div class="upload-progress-fill" id="video-progress-fill"></div>
+                    </div>
+                    <div class="upload-progress-label" id="video-progress-label">Uploading: 0%</div>
+                </div>
+            </div>
+
+            <div id="drone-stream-body" style="display: none; grid-template-columns: 2fr 1fr; gap: 1.5rem; align-items: start;">
+                <div style="text-align: center;">
+                    <img id="drone-feed" alt="Live Drone Inference Feed" style="width: 100%; max-height: 460px; object-fit: contain; border-radius: 12px; border: 2px solid var(--border-color); background: #070d09;">
+                    <div id="video-download-bar" style="display: none; margin-top: 0.75rem;">
+                        <a id="video-download-link" href="#" download style="color: var(--accent-emerald); font-weight: 600; text-decoration: none;">📥 Download Annotated Detection Video (.mp4)</a>
+                    </div>
+                </div>
+                <div style="background: rgba(10, 18, 13, 0.9); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem;">
+                    <h4 style="color: var(--accent-emerald); margin-bottom: 0.75rem;">📊 Live Telemetry</h4>
+                    <div id="drone-metrics" style="font-size: 0.9rem; line-height: 1.7; color: #d5e5dc; margin-bottom: 1rem;">
+                        FPS: -- | Stage 1: -- ms | Stage 2: -- ms | ROIs: --
+                    </div>
+                    <h4 style="color: var(--accent-gold); margin-bottom: 0.5rem;">🚨 Deduplicated Spray Alerts &amp; Summary</h4>
+                    <div id="drone-alerts" style="max-height: 280px; overflow-y: auto; font-size: 0.85rem; color: #ecf0f1;">
+                        <span style="color: var(--text-muted);">Waiting for confirmed disease tracks...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5 Image Insertion Slots -->
+        <div class="grid-5-slots">
+            <!-- Slot 1 -->
+            <div class="slot-card" id="slot-card-1" onclick="triggerFileInput(1)">
+                <div class="slot-header">SLOT 1</div>
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">Click or Drag Image #1</div>
+                <div class="upload-subtext">JPG, PNG, JPEG</div>
+                <input type="file" id="input-slot-1" accept="image/*" onchange="handleFileSelect(event, 1)">
+                <img id="preview-slot-1" class="preview-img" alt="Preview 1">
+            </div>
+
+            <!-- Slot 2 -->
+            <div class="slot-card" id="slot-card-2" onclick="triggerFileInput(2)">
+                <div class="slot-header">SLOT 2</div>
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">Click or Drag Image #2</div>
+                <div class="upload-subtext">JPG, PNG, JPEG</div>
+                <input type="file" id="input-slot-2" accept="image/*" onchange="handleFileSelect(event, 2)">
+                <img id="preview-slot-2" class="preview-img" alt="Preview 2">
+            </div>
+
+            <!-- Slot 3 -->
+            <div class="slot-card" id="slot-card-3" onclick="triggerFileInput(3)">
+                <div class="slot-header">SLOT 3</div>
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">Click or Drag Image #3</div>
+                <div class="upload-subtext">JPG, PNG, JPEG</div>
+                <input type="file" id="input-slot-3" accept="image/*" onchange="handleFileSelect(event, 3)">
+                <img id="preview-slot-3" class="preview-img" alt="Preview 3">
+            </div>
+
+            <!-- Slot 4 -->
+            <div class="slot-card" id="slot-card-4" onclick="triggerFileInput(4)">
+                <div class="slot-header">SLOT 4</div>
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">Click or Drag Image #4</div>
+                <div class="upload-subtext">JPG, PNG, JPEG</div>
+                <input type="file" id="input-slot-4" accept="image/*" onchange="handleFileSelect(event, 4)">
+                <img id="preview-slot-4" class="preview-img" alt="Preview 4">
+            </div>
+
+            <!-- Slot 5 -->
+            <div class="slot-card" id="slot-card-5" onclick="triggerFileInput(5)">
+                <div class="slot-header">SLOT 5</div>
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">Click or Drag Image #5</div>
+                <div class="upload-subtext">JPG, PNG, JPEG</div>
+                <input type="file" id="input-slot-5" accept="image/*" onchange="handleFileSelect(event, 5)">
+                <img id="preview-slot-5" class="preview-img" alt="Preview 5">
+            </div>
+        </div>
+
+        <!-- Diagnostic Output Results Area -->
+        <div class="results-section" id="results-section" style="display: none;">
+            <h2>🎯 YOLOv8 Bounding Box Detection Results</h2>
+            <div id="results-container"></div>
+        </div>
+
+        <footer>
+            <p>Soybean Disease Detection Model • Powered by YOLOv8-nano</p>
+        </footer>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

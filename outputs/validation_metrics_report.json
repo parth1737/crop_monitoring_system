@@ -1,0 +1,16 @@
+\{
+    "classification_detection_metrics": {
+        "Precision": 0.5617,
+        "Recall": 0.6161,
+        "F1_Score": 0.5877,
+        "Accuracy_Proxy": 0.5889,
+        "mAP50": 0.588,
+        "mAP50_95": 0.4214
+    },
+    "bounding_box_regression_metrics": {
+        "R2_Score": 0.5737,
+        "MAE_Mean_Absolute_Error": 0.0643,
+        "RMSE_Root_Mean_Squared_Error": 0.135,
+        "Mean_IoU": 0.7304
+    }
+}

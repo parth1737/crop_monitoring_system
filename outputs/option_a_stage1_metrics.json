@@ -1,0 +1,18 @@
+{
+    "architecture": "YOLOv8n (2-Class: Healthy vs Diseased)",
+    "img_size": 512,
+    "epochs": 12,
+    "training_minutes": 26.62,
+    "valid_metrics": {
+        "precision": 0.6804,
+        "recall": 0.5753,
+        "mAP50": 0.6262,
+        "mAP50_95": 0.4137
+    },
+    "test_metrics": {
+        "precision": 0.6738,
+        "recall": 0.5853,
+        "mAP50": 0.6484,
+        "mAP50_95": 0.3851
+    }
+}
