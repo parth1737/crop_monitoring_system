@@ -2,7 +2,8 @@ import os
 import shutil
 import yaml
 
-BASE_DIR = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset"
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.join(ROOT_DIR, "dataset")
 SOURCE_DIR = os.path.join(BASE_DIR, "ds1_ws8FQ5jd9r")
 
 # Create target train/valid directories

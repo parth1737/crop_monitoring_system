@@ -2,7 +2,7 @@ import os
 import zipfile
 import yaml
 
-base_dir = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset"
+base_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset")
 zip_path = os.path.join(base_dir, "downloads", "dataset_3_agrisense.zip")
 extract_dir = os.path.join(base_dir, "agrisense_soyabean_leaf_disease")
 

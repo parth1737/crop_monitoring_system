@@ -11,7 +11,8 @@ import pandas as pd
 class PesticideRecommendationEngine:
     def __init__(self, csv_path=None):
         if csv_path is None:
-            csv_path = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\pesticide_knowledge_base.csv"
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            csv_path = os.path.join(base_dir, "pesticide_knowledge_base.csv")
         self.csv_path = csv_path
         self.kb_df = self._load_kb()
 

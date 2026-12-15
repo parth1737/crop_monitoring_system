@@ -19,7 +19,7 @@ def extract_zip(zip_path, extract_to):
     print("Extraction complete.")
 
 if __name__ == "__main__":
-    base_dir = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset"
+    base_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset")
     downloads_dir = os.path.join(base_dir, "downloads")
     os.makedirs(downloads_dir, exist_ok=True)
     

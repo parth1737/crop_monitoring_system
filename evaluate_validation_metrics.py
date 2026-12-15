@@ -11,6 +11,10 @@ import json
 import numpy as np
 import pandas as pd
 import torch
+
+os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), ".yolo_cfg"))
+os.makedirs(os.environ["YOLO_CONFIG_DIR"], exist_ok=True)
+
 from ultralytics import YOLO
 
 def compute_iou(box1, box2):
@@ -57,8 +61,9 @@ def parse_label_line(line):
         return None, None
 
 def evaluate_system():
-    model_path = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\outputs\best.pt"
-    data_yaml = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset\data.yaml"
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    model_path = os.path.join(base_dir, "outputs", "best.pt")
+    data_yaml = os.path.join(base_dir, "dataset", "data.yaml")
     
     if not os.path.exists(model_path):
         print(f"❌ Model file not found at {model_path}")
@@ -80,8 +85,8 @@ def evaluate_system():
     accuracy = (precision + recall) / 2.0  # Balanced classification/detection accuracy proxy
     
     # Bounding Box Regression Analysis (R², MAE, RMSE, Mean IoU)
-    val_img_dir = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset\valid\images"
-    val_lbl_dir = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset\valid\labels"
+    val_img_dir = os.path.join(base_dir, "dataset", "valid", "images")
+    val_lbl_dir = os.path.join(base_dir, "dataset", "valid", "labels")
     
     gt_boxes = []
     pred_boxes = []
@@ -184,7 +189,7 @@ def evaluate_system():
     print("="*70 + "\n")
     
     # Save report files
-    out_json = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\outputs\validation_metrics_report.json"
+    out_json = os.path.join(base_dir, "outputs", "validation_metrics_report.json")
     with open(out_json, "w") as f:
         json.dump(report, f, indent=4)
     print(f"✅ Metrics report saved to: {out_json}")

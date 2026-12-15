@@ -2,7 +2,7 @@ import os
 import yaml
 import glob
 
-BASE_DIR = r"c:\Users\ASUS\Downloads\ADRI\crop_monitoring_system\dataset"
+BASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset")
 DOWNLOADS_DIR = os.path.join(BASE_DIR, "downloads")
 
 print("=== DOWNLOADED ZIP FILES ===")

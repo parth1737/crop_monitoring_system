@@ -15,19 +15,24 @@ ML Pipeline Phase 3 & 4 for UAV_Crop_datasets:
 import os
 import json
 import time
-import random
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, Dataset
-from torchvision import datasets, transforms
+from torch.utils.data import DataLoader
+from torchvision import transforms
 from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(BASE_DIR, ".yolo_cfg"))
 os.makedirs(os.environ["YOLO_CONFIG_DIR"], exist_ok=True)
 
-from ultralytics import YOLO
+from cls_utils import (
+    InMemoryImageDataset as InMemoryTileDataset,
+    build_yolo_classifier,
+    compute_classification_metrics as compute_metrics,
+    evaluate_cls_loader,
+    set_seed,
+)
 
 UAV_TILES_DIR = os.path.join(BASE_DIR, "dataset_uav_tiles")
 MANIFEST_PATH = os.path.join(UAV_TILES_DIR, "split_manifest.json")
@@ -43,105 +48,12 @@ LR = 1.5e-3
 SEED = 42
 
 
-def set_seed(seed=42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-
-
-class InMemoryTileDataset(Dataset):
-    """Caches 256x256 RGB tiles in RAM to eliminate Windows worker-spawn overhead."""
-
-    def __init__(self, root, transform=None):
-        base = datasets.ImageFolder(root)
-        self.classes = base.classes
-        self.class_to_idx = base.class_to_idx
-        self.targets = base.targets
-        self.samples = base.samples
-        self.transform = transform
-        self.images = []
-        for path, _ in base.samples:
-            with Image.open(path) as im:
-                self.images.append(im.convert("RGB").copy())
-
-    def __len__(self):
-        return len(self.images)
-
-    def __getitem__(self, idx):
-        img = self.images[idx]
-        if self.transform is not None:
-            img = self.transform(img)
-        return img, self.targets[idx]
-
-
 def build_uav_classifier(num_classes):
-    cls_wrapper = YOLO("yolov8n-cls.yaml")
-    cls_model = cls_wrapper.model
-    head = cls_model.model[-1]
-    head.linear = nn.Linear(head.linear.in_features, num_classes)
-    cls_model.nc = num_classes
-
-    if os.path.exists(DET_WEIGHTS):
-        det_wrapper = YOLO(DET_WEIGHTS)
-        det_sd = det_wrapper.model.state_dict()
-        cls_sd = cls_model.state_dict()
-        transferred = 0
-        for k, v in cls_sd.items():
-            if k in det_sd and det_sd[k].shape == v.shape:
-                cls_sd[k] = det_sd[k].clone()
-                transferred += 1
-        cls_model.load_state_dict(cls_sd)
-        print(f"Transferred {transferred}/{len(cls_sd)} backbone tensors from {DET_WEIGHTS}", flush=True)
-    return cls_model
-
-
-def compute_metrics(preds, targets, class_names):
-    preds = np.array(preds)
-    targets = np.array(targets)
-    acc = float(np.mean(preds == targets))
-    n_cls = len(class_names)
-    cm = np.zeros((n_cls, n_cls), dtype=int)
-    for t, p in zip(targets, preds):
-        cm[int(t), int(p)] += 1
-
-    per_class = {}
-    f1s = []
-    for idx, cname in enumerate(class_names):
-        tp = int(cm[idx, idx])
-        fp = int(np.sum(cm[:, idx]) - tp)
-        fn = int(np.sum(cm[idx, :]) - tp)
-        prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-        rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        f1 = (2 * prec * rec) / (prec + rec) if (prec + rec) > 0 else 0.0
-        f1s.append(f1)
-        per_class[cname] = {
-            "precision": round(prec, 4),
-            "recall": round(rec, 4),
-            "f1": round(f1, 4),
-            "support": int(np.sum(targets == idx)),
-        }
-    return {
-        "top1_accuracy": round(acc, 4),
-        "macro_f1": round(float(np.mean(f1s)), 4),
-        "per_class": per_class,
-        "confusion_matrix": cm.tolist(),
-    }
+    return build_yolo_classifier(num_classes, DET_WEIGHTS)
 
 
 def evaluate_tiles(model, loader, device, class_names):
-    model.eval()
-    all_preds, all_targets, all_probs = [], [], []
-    with torch.no_grad():
-        for x, y in loader:
-            x = x.to(device)
-            out = model(x)
-            probs = out[0] if isinstance(out, (tuple, list)) else torch.softmax(out, dim=1)
-            preds = torch.argmax(probs, dim=1).cpu().numpy()
-            all_preds.extend(preds.tolist())
-            all_targets.extend(y.numpy().tolist())
-            all_probs.extend(probs.cpu().numpy().tolist())
-    metrics = compute_metrics(all_preds, all_targets, class_names)
-    return metrics, all_probs
+    return evaluate_cls_loader(model, loader, device, class_names, include_cm=True), []
 
 
 def evaluate_full_frames(model, split_name, eval_tf, device, class_names):
