@@ -383,3 +383,222 @@ footer {
         grid-template-columns: 1fr !important;
     }
 }
+
+/* Auto-Capture Controls & Session Diagnostic Report */
+.capture-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 1.25rem;
+    background: rgba(12, 24, 17, 0.85);
+    border: 1px solid rgba(46, 204, 113, 0.28);
+    border-radius: 12px;
+}
+
+.capture-control-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.capture-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #ecf0f1;
+    cursor: pointer;
+}
+
+.capture-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent-emerald);
+    cursor: pointer;
+}
+
+.capture-num-input {
+    width: 68px;
+    padding: 0.35rem 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: #09130d;
+    color: #ffffff;
+    font-weight: 600;
+    text-align: center;
+}
+
+.capture-unit {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.capture-control-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.capture-status-pill {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--accent-emerald);
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+}
+
+.btn-compact {
+    padding: 0.45rem 0.85rem !important;
+    font-size: 0.84rem !important;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.capture-report-section {
+    margin-top: 1.75rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid rgba(46, 204, 113, 0.22);
+}
+
+.capture-report-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.capture-report-header h4 {
+    color: var(--accent-emerald);
+    font-size: 1.15rem;
+    margin: 0;
+}
+
+.capture-report-meta {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin-top: 0.25rem;
+}
+
+.capture-export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.capture-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1.25rem;
+}
+
+.capture-kpi-card {
+    background: rgba(10, 19, 13, 0.9);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+}
+
+.capture-kpi-card .kpi-label {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.capture-kpi-card .kpi-value {
+    font-size: 1.45rem;
+    font-weight: 700;
+    margin-top: 0.25rem;
+    color: #ffffff;
+}
+
+.capture-breakdown-wrap {
+    margin-bottom: 1.25rem;
+    overflow-x: auto;
+}
+
+.capture-breakdown-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+    background: rgba(10, 18, 13, 0.85);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.capture-breakdown-table th,
+.capture-breakdown-table td {
+    padding: 0.65rem 0.8rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    text-align: left;
+    vertical-align: top;
+}
+
+.capture-breakdown-table th {
+    background: rgba(16, 185, 129, 0.12);
+    color: var(--accent-emerald);
+    font-weight: 600;
+}
+
+.capture-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 1rem;
+}
+
+.capture-snapshot-card {
+    background: rgba(10, 18, 13, 0.92);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 0.85rem;
+}
+
+.capture-snapshot-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+    font-size: 0.84rem;
+}
+
+.capture-badge {
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.capture-badge-infected {
+    background: rgba(231, 76, 60, 0.18);
+    color: #ff8b7b;
+    border: 1px solid rgba(231, 76, 60, 0.4);
+}
+
+.capture-badge-healthy {
+    background: rgba(46, 204, 113, 0.16);
+    color: #5eead4;
+    border: 1px solid rgba(46, 204, 113, 0.35);
+}
+
+.capture-snapshot-card img {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: block;
+}

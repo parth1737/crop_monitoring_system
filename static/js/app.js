@@ -264,7 +264,93 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         uploadDroneVideoFile(file);
     });
+
+    syncCaptureConfig().then(() => pollDroneTelemetry());
 });
+
+function escapeHtml(val) {
+    return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getCaptureConfigPayload() {
+    const intEl = document.getElementById('capture-interval-enable');
+    const secEl = document.getElementById('capture-interval-sec');
+    const disEl = document.getElementById('capture-disease-enable');
+    const secVal = secEl ? parseFloat(secEl.value) : 3.0;
+    return {
+        interval_enabled: intEl ? !!intEl.checked : false,
+        interval_sec: Number.isFinite(secVal) && secVal >= 0.5 ? secVal : 3.0,
+        on_disease_enabled: disEl ? !!disEl.checked : true,
+    };
+}
+
+let lastCaptureRenderKey = '';
+let lastCaptureCount = 0;
+
+function updateCaptureStatusPill(count, cfg) {
+    const pill = document.getElementById('capture-status-pill');
+    if (!pill) return;
+    const modes = [];
+    if (cfg && cfg.interval_enabled) modes.push(`⏱️ ${cfg.interval_sec}s`);
+    if (cfg && cfg.on_disease_enabled) modes.push('🦠 Disease');
+    const suffix = modes.length ? ` (${modes.join(' + ')})` : ' (Manual)';
+    pill.textContent = `📸 Captures: ${count || 0}${suffix}`;
+}
+
+async function syncCaptureConfig() {
+    try {
+        const cfg = getCaptureConfigPayload();
+        await fetch('/api/drone/capture/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cfg),
+        });
+        updateCaptureStatusPill(lastCaptureCount, cfg);
+    } catch (e) {}
+}
+
+async function connectWebcam() {
+    const sel = document.getElementById('drone-source-select');
+    if (sel) sel.value = '0';
+    toggleCustomSource();
+    await startDroneStream();
+}
+
+async function captureManualSnapshot() {
+    try {
+        const res = await fetch('/api/drone/capture/snapshot', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trigger: 'Manual' }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'success') {
+            alert(data.message || 'Start the webcam or video stream first to capture a snapshot.');
+            return;
+        }
+        await pollDroneTelemetry();
+    } catch (err) {
+        alert('Snapshot capture failed: ' + err);
+    }
+}
+
+async function clearCaptureReport() {
+    try {
+        await fetch('/api/drone/capture/clear', { method: 'POST' });
+        lastCaptureRenderKey = '';
+        lastCaptureCount = 0;
+        const sec = document.getElementById('capture-report-section');
+        if (sec) sec.style.display = 'none';
+        updateCaptureStatusPill(0, getCaptureConfigPayload());
+    } catch (err) {
+        alert('Could not clear capture report: ' + err);
+    }
+}
 
 function uploadDroneVideoFile(file) {
     const titleEl = document.getElementById('video-dropzone-title');
@@ -291,6 +377,7 @@ function uploadDroneVideoFile(file) {
     const formData = new FormData();
     formData.append('video', file);
     formData.append('mode', getSelectedEngineMode());
+    syncCaptureConfig();
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/drone/upload_video?t=${Date.now()}`, true);
@@ -381,14 +468,19 @@ async function startDroneStream() {
     const dlBar = document.getElementById('video-download-bar');
 
     try {
+        const capCfg = getCaptureConfigPayload();
         const res = await fetch('/api/drone/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ source, mode: getSelectedEngineMode() })
+            body: JSON.stringify({
+                source,
+                mode: getSelectedEngineMode(),
+                capture_config: capCfg,
+            })
         });
         const data = await res.json();
-        if (data.status !== 'success') {
-            alert('Could not start drone stream: ' + data.message);
+        if (!res.ok || data.status !== 'success') {
+            alert('Could not start webcam / drone stream: ' + (data.message || 'Unknown error'));
             return;
         }
         if (dlBar) dlBar.style.display = 'none';
@@ -419,6 +511,7 @@ async function stopDroneStream() {
     if (feedEl) feedEl.src = '';
     if (startBtn) startBtn.style.display = 'inline-block';
     if (stopBtn) stopBtn.style.display = 'none';
+    await pollDroneTelemetry();
 }
 
 async function pollDroneTelemetry() {
@@ -482,5 +575,118 @@ async function pollDroneTelemetry() {
             }
             alertsEl.innerHTML = html || '<span style="color: var(--text-muted);">Waiting for confirmed disease tracks...</span>';
         }
+
+        renderCaptureReport(t);
     } catch (e) {}
+}
+
+function renderCaptureReport(t) {
+    const count = t.capture_count || 0;
+    lastCaptureCount = count;
+    updateCaptureStatusPill(count, t.capture_config || getCaptureConfigPayload());
+
+    const sectionEl = document.getElementById('capture-report-section');
+    const metaEl = document.getElementById('capture-report-meta');
+    const kpiEl = document.getElementById('capture-kpi-grid');
+    const breakEl = document.getElementById('capture-breakdown-wrap');
+    const galleryEl = document.getElementById('capture-gallery');
+    if (!sectionEl || !kpiEl || !breakEl || !galleryEl) return;
+
+    if (count === 0) {
+        sectionEl.style.display = 'none';
+        lastCaptureRenderKey = '';
+        return;
+    }
+
+    sectionEl.style.display = 'block';
+    const latestId = (t.latest_captures && t.latest_captures.length) ? t.latest_captures[0].capture_id : 0;
+    const renderKey = `${count}:${latestId}`;
+    if (renderKey === lastCaptureRenderKey) return;
+    lastCaptureRenderKey = renderKey;
+
+    const sum = t.capture_summary || {};
+    if (metaEl) {
+        metaEl.textContent = `Source: ${t.source || 'Webcam / Live Stream'} | Showing latest ${(t.latest_captures || []).length} of ${count} captured diagnostic frame(s)`;
+    }
+
+    kpiEl.innerHTML = `
+        <div class="capture-kpi-card">
+            <div class="kpi-label">Total Captures</div>
+            <div class="kpi-value">${sum.total_captures ?? count}</div>
+        </div>
+        <div class="capture-kpi-card">
+            <div class="kpi-label">Infected Frames</div>
+            <div class="kpi-value" style="color: #ff8b7b;">${sum.infected_captures ?? 0}</div>
+        </div>
+        <div class="capture-kpi-card">
+            <div class="kpi-label">Healthy Frames</div>
+            <div class="kpi-value" style="color: #5eead4;">${sum.healthy_captures ?? 0}</div>
+        </div>
+        <div class="capture-kpi-card">
+            <div class="kpi-label">Unique Diseases</div>
+            <div class="kpi-value" style="color: #fbbf24;">${sum.unique_disease_count ?? 0}</div>
+        </div>
+    `;
+
+    const breakdown = sum.disease_breakdown || [];
+    if (breakdown.length > 0) {
+        const rows = breakdown.map(b => {
+            const rec = b.recommendation || {};
+            return `
+                <tr>
+                    <td><strong>${escapeHtml(b.disease)}</strong></td>
+                    <td>${b.capture_count}</td>
+                    <td>${b.max_confidence}%</td>
+                    <td>${escapeHtml(rec.recommended_pesticide || 'N/A')}</td>
+                    <td>${escapeHtml(rec.active_ingredient || 'N/A')}</td>
+                    <td>${escapeHtml(rec.dosage_per_ha || 'N/A')}</td>
+                    <td>${escapeHtml(rec.application_notes || '')}</td>
+                </tr>
+            `;
+        }).join('');
+        breakEl.innerHTML = `
+            <table class="capture-breakdown-table">
+                <thead>
+                    <tr>
+                        <th>Detected Disease</th>
+                        <th>Captures</th>
+                        <th>Peak Conf.</th>
+                        <th>Recommended Treatment</th>
+                        <th>Active Ingredient</th>
+                        <th>Dosage / ha</th>
+                        <th>Field Notes</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        `;
+    } else {
+        breakEl.innerHTML = `
+            <div style="padding: 0.75rem 1rem; border-radius: 10px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); color: #6ee7b7; font-size: 0.9rem;">
+                ✅ All captured frames are Healthy — no disease intervention required.
+            </div>
+        `;
+    }
+
+    const caps = t.latest_captures || [];
+    galleryEl.innerHTML = caps.map(c => {
+        const isHealthy = c.primary_disease === 'Healthy';
+        const badgeCls = isHealthy ? 'capture-badge-healthy' : 'capture-badge-infected';
+        const rec = c.recommendation || {};
+        return `
+            <div class="capture-snapshot-card">
+                <div class="capture-snapshot-top">
+                    <span><strong>#${c.capture_id}</strong> &bull; ${escapeHtml(c.timestamp)}</span>
+                    <span class="capture-badge ${badgeCls}">${escapeHtml(c.primary_disease)}</span>
+                    <span style="color: var(--text-muted); font-size: 0.78rem;">⚡ ${escapeHtml(c.trigger)}</span>
+                </div>
+                <a href="${escapeHtml(c.report_image_url)}" target="_blank" title="Open full 2-panel diagnostic snapshot">
+                    <img src="${escapeHtml(c.report_image_url)}?v=${c.capture_id}" alt="Capture #${c.capture_id} - ${escapeHtml(c.primary_disease)}">
+                </a>
+                <div style="margin-top: 0.5rem; font-size: 0.8rem; color: #cbd5e1;">
+                    <strong>Rx:</strong> ${escapeHtml(rec.recommended_pesticide || 'None')} (${escapeHtml(rec.dosage_per_ha || '0')} / ha)
+                </div>
+            </div>
+        `;
+    }).join('');
 }

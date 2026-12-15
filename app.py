@@ -30,7 +30,7 @@ os.makedirs(os.environ["YOLO_CONFIG_DIR"], exist_ok=True)
 
 from ultralytics import YOLO
 from recommendation_engine import PesticideRecommendationEngine
-from report_utils import render_2panel_report
+from report_utils import render_2panel_report, render_capture_csv_report, render_capture_html_report
 from drone_realtime_pipeline import TwoStageSoybeanEngine, UAVAerialTileEngine, LatestFrameCapture
 
 MODEL_PATH = os.path.join(BASE_DIR, "outputs", "best.pt")
@@ -44,8 +44,10 @@ SIM_VIDEO_PATH = os.path.join(BASE_DIR, "outputs", "simulated_uav_drone_flight.m
 
 STATIC_OUTPUT_DIR = os.path.join(BASE_DIR, "static", "outputs")
 STATIC_UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+CAPTURE_DIR = os.path.join(STATIC_OUTPUT_DIR, "captures")
 os.makedirs(STATIC_OUTPUT_DIR, exist_ok=True)
 os.makedirs(STATIC_UPLOAD_DIR, exist_ok=True)
+os.makedirs(CAPTURE_DIR, exist_ok=True)
 ALLOWED_VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -182,12 +184,24 @@ class DroneStreamService:
 
     def __init__(self):
         self.lock = threading.Lock()
+        self.capture_lock = threading.Lock()
         self.running = False
         self.source_label = ""
         self.last_source_args = None
         self.cap = None
         self.worker = None
         self.latest_jpeg = None
+        self.latest_frame_bundle = None
+        self.startup_error = None
+        self.capture_cfg = {
+            "interval_enabled": False,
+            "interval_sec": 3.0,
+            "on_disease_enabled": False,
+            "disease_cooldown_sec": 2.5,
+        }
+        self.captured_items = []
+        self.capture_seq = 0
+        self.capture_session_source = ""
         self.telemetry = self._empty_telemetry()
         self.alerts_ring = deque(maxlen=25)
 
@@ -207,6 +221,21 @@ class DroneStreamService:
             "annotated_video_url": None,
             "disease_summary": [],
             "alerts": [],
+            "capture_config": {
+                "interval_enabled": False,
+                "interval_sec": 3.0,
+                "on_disease_enabled": False,
+                "disease_cooldown_sec": 2.5,
+            },
+            "capture_count": 0,
+            "capture_summary": {
+                "total_captures": 0,
+                "infected_captures": 0,
+                "healthy_captures": 0,
+                "unique_disease_count": 0,
+                "disease_breakdown": [],
+            },
+            "latest_captures": [],
         }
 
     def start(self, source_str="demo", display_name=None, loop_override=None, save_annotated=False, mode="auto"):
@@ -216,6 +245,8 @@ class DroneStreamService:
 
         self.alerts_ring.clear()
         self.latest_jpeg = None
+        self.latest_frame_bundle = None
+        self.startup_error = None
 
         is_uploaded_file = False
         if not source_str or source_str == "demo":
@@ -224,7 +255,7 @@ class DroneStreamService:
             loop_video = True if loop_override is None else loop_override
         elif isinstance(source_str, str) and source_str.isdigit():
             actual_source = int(source_str)
-            self.source_label = display_name or f"Camera Device #{actual_source}"
+            self.source_label = display_name or f"Webcam / Camera Device #{actual_source}"
             loop_video = False
         else:
             actual_source = source_str
@@ -241,21 +272,31 @@ class DroneStreamService:
             out_video_path = os.path.join(STATIC_OUTPUT_DIR, out_name)
             out_video_url = f"/static/outputs/{out_name}"
 
+        with self.capture_lock:
+            self.capture_session_source = self.source_label
+
         with self.lock:
             self.telemetry = self._empty_telemetry()
             self.telemetry["running"] = True
             self.telemetry["source"] = self.source_label
             self.telemetry["annotated_video_url"] = out_video_url
+        self._refresh_capture_telemetry()
 
+        ready_evt = threading.Event()
         self.running = True
         self.worker = threading.Thread(
             target=self._run_loop,
-            args=(actual_source, loop_video, is_uploaded_file, out_video_path, out_video_url, mode),
+            args=(actual_source, loop_video, is_uploaded_file, out_video_path, out_video_url, mode, ready_evt),
             daemon=True,
         )
         self.worker.start()
+        ready_evt.wait(timeout=6.0)
+        if self.startup_error:
+            err_msg = self.startup_error
+            self.stop()
+            raise RuntimeError(err_msg)
 
-    def _run_loop(self, actual_source, loop_video, is_uploaded_file, out_video_path, out_video_url, mode):
+    def _run_loop(self, actual_source, loop_video, is_uploaded_file, out_video_path, out_video_url, mode, ready_evt):
         seq_cap = None
         live_cap = None
         writer = None
@@ -264,6 +305,8 @@ class DroneStreamService:
         frames_processed = 0
         disease_counts = {}  # disease -> {"count": int, "max_conf": float}
         completed_cleanly = False
+        last_interval_capture = 0.0
+        last_disease_capture = 0.0
 
         try:
             if is_uploaded_file:
@@ -277,6 +320,7 @@ class DroneStreamService:
                 live_cap = LatestFrameCapture(actual_source).start()
                 self.cap = live_cap
                 src_fps = 20.0
+            ready_evt.set()
 
             while self.running:
                 if seq_cap is not None:
@@ -319,6 +363,30 @@ class DroneStreamService:
 
                 ok_jpg, jpg = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
 
+                with self.capture_lock:
+                    cap_cfg = dict(self.capture_cfg)
+
+                now_mono = time.monotonic()
+                has_disease = any(d["disease"] != "Healthy" for d in res["detections"])
+                has_new_disease_alert = any(
+                    d["disease"] != "Healthy" and d.get("new_alert") for d in res["detections"]
+                )
+                timer_due = cap_cfg["interval_enabled"] and (now_mono - last_interval_capture >= cap_cfg["interval_sec"])
+                disease_due = cap_cfg["on_disease_enabled"] and has_disease and (
+                    has_new_disease_alert or (now_mono - last_disease_capture >= cap_cfg["disease_cooldown_sec"])
+                )
+
+                if timer_due and disease_due:
+                    self._save_capture(vis, res, engine, "Timer + Disease", self.source_label)
+                    last_interval_capture = now_mono
+                    last_disease_capture = now_mono
+                elif disease_due:
+                    self._save_capture(vis, res, engine, "Disease Detected", self.source_label)
+                    last_disease_capture = now_mono
+                elif timer_due:
+                    self._save_capture(vis, res, engine, f"Timer ({cap_cfg['interval_sec']:g}s)", self.source_label)
+                    last_interval_capture = now_mono
+
                 for det in res["detections"]:
                     d_name = det["disease"]
                     d_conf = float(det["confidence"])
@@ -349,9 +417,11 @@ class DroneStreamService:
                         "dosage": f"{rec.get('dosage_per_ha')} / ha",
                     })
 
+                cap_report = self.get_complete_capture_report()
                 ms = res["timings_ms"]["total"]
                 fps = round(1000.0 / ms, 1) if ms > 0 else 0.0
                 with self.lock:
+                    self.latest_frame_bundle = (vis, res, engine)
                     if ok_jpg:
                         self.latest_jpeg = jpg.tobytes()
                     self.telemetry = sanitize_json({
@@ -368,12 +438,27 @@ class DroneStreamService:
                         "annotated_video_url": out_video_url if writer is not None else None,
                         "disease_summary": summary_list,
                         "alerts": list(self.alerts_ring),
+                        "capture_config": cap_cfg,
+                        "capture_count": cap_report["total_captures"],
+                        "capture_summary": {
+                            "total_captures": cap_report["total_captures"],
+                            "infected_captures": cap_report["infected_captures"],
+                            "healthy_captures": cap_report["healthy_captures"],
+                            "unique_disease_count": cap_report["unique_disease_count"],
+                            "disease_breakdown": cap_report["disease_breakdown"],
+                        },
+                        "latest_captures": list(reversed(cap_report["captures"]))[:30],
                     })
                 if loop_video:
                     time.sleep(0.03)
         except Exception as e:
             print(f"Drone stream error: {e}")
+            if not ready_evt.is_set():
+                self.startup_error = str(e)
+                ready_evt.set()
         finally:
+            if not ready_evt.is_set():
+                ready_evt.set()
             if seq_cap is not None:
                 seq_cap.release()
             if live_cap is not None:
@@ -386,6 +471,168 @@ class DroneStreamService:
                 self.telemetry["completed"] = completed_cleanly
                 if out_video_path and os.path.exists(out_video_path):
                     self.telemetry["annotated_video_url"] = out_video_url
+
+    def configure_capture(self, interval_enabled=None, interval_sec=None, on_disease_enabled=None, disease_cooldown_sec=None):
+        with self.capture_lock:
+            if interval_enabled is not None:
+                self.capture_cfg["interval_enabled"] = bool(interval_enabled)
+            if interval_sec is not None:
+                try:
+                    val = float(interval_sec)
+                except (TypeError, ValueError):
+                    val = 3.0
+                self.capture_cfg["interval_sec"] = max(0.5, min(val, 3600.0))
+            if on_disease_enabled is not None:
+                self.capture_cfg["on_disease_enabled"] = bool(on_disease_enabled)
+            if disease_cooldown_sec is not None:
+                try:
+                    cd = float(disease_cooldown_sec)
+                except (TypeError, ValueError):
+                    cd = 2.5
+                self.capture_cfg["disease_cooldown_sec"] = max(0.5, min(cd, 300.0))
+            cfg = dict(self.capture_cfg)
+        with self.lock:
+            self.telemetry["capture_config"] = cfg
+        return cfg
+
+    def _save_capture(self, vis_img, res, engine, trigger_label, source_label):
+        detected_diseases = [
+            {"disease": str(d["disease"]), "confidence": round(float(d["confidence"]), 1)}
+            for d in res.get("detections", [])
+        ]
+        diseased_only = [d for d in detected_diseases if d["disease"] != "Healthy"]
+        if diseased_only:
+            top = max(diseased_only, key=lambda x: x["confidence"])
+            primary_disease = str(top["disease"])
+        else:
+            primary_disease = str(detected_diseases[0]["disease"]) if detected_diseases else "Healthy"
+
+        recommendation = rec_engine.get_recommendation(primary_disease)
+        if isinstance(engine, UAVAerialTileEngine):
+            panel_title = "[1] UAV 4K Aerial Tiled Detector"
+        else:
+            panel_title = "[1] Option A 2-Stage (YOLO + Disease Cls)"
+
+        combined_2_panel = render_2panel_report(
+            vis_img,
+            detected_diseases,
+            recommendation,
+            panel_title=panel_title,
+            draw_panel_title=False,
+        )
+
+        with self.capture_lock:
+            self.capture_seq += 1
+            cap_id = self.capture_seq
+        filename = f"cap_{cap_id:04d}_{uuid.uuid4().hex[:6]}.jpg"
+        out_path = os.path.join(CAPTURE_DIR, filename)
+        cv2.imwrite(out_path, combined_2_panel)
+
+        item = sanitize_json({
+            "capture_id": cap_id,
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "trigger": trigger_label,
+            "source": source_label or self.source_label or "Live Stream",
+            "primary_disease": primary_disease,
+            "detected_diseases": detected_diseases,
+            "recommendation": recommendation,
+            "report_image_url": f"/static/outputs/captures/{filename}",
+            "filename": filename,
+        })
+        with self.capture_lock:
+            self.captured_items.append(item)
+        return item
+
+    def _refresh_capture_telemetry(self):
+        report = self.get_complete_capture_report()
+        with self.capture_lock:
+            cfg = dict(self.capture_cfg)
+        with self.lock:
+            self.telemetry["capture_config"] = cfg
+            self.telemetry["capture_count"] = report["total_captures"]
+            self.telemetry["capture_summary"] = {
+                "total_captures": report["total_captures"],
+                "infected_captures": report["infected_captures"],
+                "healthy_captures": report["healthy_captures"],
+                "unique_disease_count": report["unique_disease_count"],
+                "disease_breakdown": report["disease_breakdown"],
+            }
+            self.telemetry["latest_captures"] = list(reversed(report["captures"]))[:30]
+
+    def capture_now(self, trigger="Manual"):
+        with self.lock:
+            bundle = self.latest_frame_bundle
+            src_label = self.source_label
+        if bundle is None:
+            raise RuntimeError("No active video or webcam frame available to capture yet.")
+        vis_img, res, engine = bundle
+        item = self._save_capture(vis_img, res, engine, trigger, src_label)
+        self._refresh_capture_telemetry()
+        return item
+
+    def clear_captures(self):
+        with self.capture_lock:
+            old_items = list(self.captured_items)
+            self.captured_items.clear()
+            self.capture_seq = 0
+        for item in old_items:
+            fname = item.get("filename")
+            if fname:
+                fpath = os.path.join(CAPTURE_DIR, fname)
+                if os.path.exists(fpath):
+                    try:
+                        os.remove(fpath)
+                    except OSError:
+                        pass
+        self._refresh_capture_telemetry()
+
+    def get_complete_capture_report(self):
+        with self.capture_lock:
+            captures = [dict(c) for c in self.captured_items]
+            source = self.capture_session_source or self.source_label or "Webcam / Live Stream"
+
+        total = len(captures)
+        infected = sum(1 for c in captures if c["primary_disease"] != "Healthy")
+        healthy = total - infected
+
+        agg = {}
+        for c in captures:
+            seen_in_cap = set()
+            for d in c.get("detected_diseases", []):
+                name = str(d["disease"])
+                conf = float(d["confidence"])
+                if name == "Healthy":
+                    continue
+                entry = agg.setdefault(name, {"capture_ids": set(), "max_conf": 0.0})
+                entry["capture_ids"].add(c["capture_id"])
+                if conf > entry["max_conf"]:
+                    entry["max_conf"] = conf
+                seen_in_cap.add(name)
+            if not seen_in_cap and c["primary_disease"] != "Healthy":
+                name = c["primary_disease"]
+                entry = agg.setdefault(name, {"capture_ids": set(), "max_conf": 0.0})
+                entry["capture_ids"].add(c["capture_id"])
+
+        breakdown = []
+        for disease_name, info in sorted(agg.items(), key=lambda kv: (-len(kv[1]["capture_ids"]), -kv[1]["max_conf"])):
+            rec = rec_engine.get_recommendation(disease_name)
+            breakdown.append({
+                "disease": disease_name,
+                "capture_count": len(info["capture_ids"]),
+                "max_confidence": round(info["max_conf"], 1),
+                "recommendation": rec,
+            })
+
+        return sanitize_json({
+            "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "source": source,
+            "total_captures": total,
+            "infected_captures": infected,
+            "healthy_captures": healthy,
+            "unique_disease_count": len(breakdown),
+            "disease_breakdown": breakdown,
+            "captures": captures,
+        })
 
     def stop(self):
         self.running = False
@@ -605,11 +852,22 @@ def drone_start():
         payload = request.get_json(silent=True) or {}
         source = str(payload.get("source", "demo")).strip()
         mode = str(payload.get("mode", "auto")).strip() or "auto"
+        cap_cfg = payload.get("capture_config")
+        if isinstance(cap_cfg, dict):
+            drone_service.configure_capture(
+                interval_enabled=cap_cfg.get("interval_enabled"),
+                interval_sec=cap_cfg.get("interval_sec"),
+                on_disease_enabled=cap_cfg.get("on_disease_enabled"),
+                disease_cooldown_sec=cap_cfg.get("disease_cooldown_sec"),
+            )
         if not source:
             return jsonify({"status": "error", "message": "Please enter a valid RTSP/UDP URL, camera index (0), or video file path."}), 400
         if source != "demo" and not source.isdigit() and not source.startswith(("rtsp://", "http://", "https://", "udp://")) and not os.path.exists(source):
             return jsonify({"status": "error", "message": f"Video source not found: '{source}'. Try dragging & dropping a video file instead."}), 400
-        drone_service.start(source, mode=mode)
+        try:
+            drone_service.start(source, mode=mode)
+        except RuntimeError as rt_err:
+            return jsonify({"status": "error", "message": str(rt_err)}), 400
         return jsonify({"status": "success", "message": f"Drone stream started ({source})"})
     except Exception as e:
         traceback.print_exc()
@@ -625,6 +883,72 @@ def drone_stop():
 @app.route("/api/drone/telemetry")
 def drone_telemetry():
     return jsonify({"status": "success", "telemetry": drone_service.get_telemetry()})
+
+
+@app.route("/api/drone/capture/config", methods=["POST"])
+def drone_capture_config():
+    try:
+        payload = request.get_json(silent=True) or {}
+        cfg = drone_service.configure_capture(
+            interval_enabled=payload.get("interval_enabled"),
+            interval_sec=payload.get("interval_sec"),
+            on_disease_enabled=payload.get("on_disease_enabled"),
+            disease_cooldown_sec=payload.get("disease_cooldown_sec"),
+        )
+        return jsonify({"status": "success", "capture_config": cfg})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/drone/capture/snapshot", methods=["POST"])
+def drone_capture_snapshot():
+    try:
+        payload = request.get_json(silent=True) or {}
+        trigger = str(payload.get("trigger", "Manual")).strip() or "Manual"
+        try:
+            item = drone_service.capture_now(trigger=trigger)
+        except RuntimeError as rt_err:
+            return jsonify({"status": "error", "message": str(rt_err)}), 400
+        return jsonify({"status": "success", "capture": item, "report": drone_service.get_complete_capture_report()})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/drone/capture/clear", methods=["POST"])
+def drone_capture_clear():
+    try:
+        drone_service.clear_captures()
+        return jsonify({"status": "success", "message": "Captured session report cleared"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/drone/capture/report")
+def drone_capture_report():
+    try:
+        fmt = str(request.args.get("format", "json")).strip().lower()
+        report = drone_service.get_complete_capture_report()
+        if fmt == "csv":
+            csv_text = render_capture_csv_report(report)
+            return Response(
+                csv_text,
+                mimetype="text/csv; charset=utf-8",
+                headers={"Content-Disposition": "attachment; filename=soybean_capture_report.csv"},
+            )
+        if fmt == "html":
+            html_doc = render_capture_html_report(report)
+            download = str(request.args.get("download", "0")).strip().lower() in ("1", "true", "yes")
+            headers = {}
+            if download:
+                headers["Content-Disposition"] = "attachment; filename=soybean_capture_report.html"
+            return Response(html_doc, mimetype="text/html; charset=utf-8", headers=headers)
+        return jsonify({"status": "success", "report": report})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 
 @app.route("/api/drone/video_feed")

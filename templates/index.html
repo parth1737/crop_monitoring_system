@@ -49,9 +49,33 @@
                         <option value="custom">Custom RTSP / UDP / Video Path</option>
                     </select>
                     <input id="drone-custom-source" type="text" placeholder="rtsp://... or C:\path\flight.mp4" style="display: none; background: #101d15; color: #ecf0f1; border: 1px solid var(--border-color); padding: 0.65rem 0.9rem; border-radius: 10px; min-width: 240px;">
+                    <button class="btn-secondary" id="btn-connect-webcam" onclick="connectWebcam()">📹 Connect Webcam</button>
                     <button class="btn-primary" id="btn-drone-start" onclick="startDroneStream()">▶ Start Live Stream</button>
                     <button class="btn-secondary" id="btn-drone-replay" onclick="replayDroneVideo()" style="display: none;">🔁 Replay</button>
                     <button class="btn-secondary" id="btn-drone-stop" onclick="stopDroneStream()" style="display: none;">⏹ Stop</button>
+                </div>
+            </div>
+
+            <!-- Auto-Capture & Disease Trigger Bar -->
+            <div class="capture-controls-bar">
+                <div class="capture-control-group">
+                    <label class="capture-toggle">
+                        <input type="checkbox" id="capture-interval-enable" onchange="syncCaptureConfig()">
+                        <span>⏱️ Capture Every</span>
+                    </label>
+                    <input type="number" id="capture-interval-sec" value="3" min="0.5" max="3600" step="0.5" onchange="syncCaptureConfig()" class="capture-num-input">
+                    <span class="capture-unit">sec</span>
+                </div>
+                <div class="capture-control-group">
+                    <label class="capture-toggle">
+                        <input type="checkbox" id="capture-disease-enable" checked onchange="syncCaptureConfig()">
+                        <span>🦠 Capture Every Detected Disease</span>
+                    </label>
+                </div>
+                <div class="capture-control-actions">
+                    <span id="capture-status-pill" class="capture-status-pill">📸 Captures: 0</span>
+                    <button type="button" class="btn-secondary btn-compact" id="btn-capture-now" onclick="captureManualSnapshot()">📷 Capture Now</button>
+                    <button type="button" class="btn-secondary btn-compact" id="btn-clear-captures" onclick="clearCaptureReport()">🧹 Clear Report</button>
                 </div>
             </div>
 
@@ -93,6 +117,24 @@
                         <span style="color: var(--text-muted);">Waiting for confirmed disease tracks...</span>
                     </div>
                 </div>
+            </div>
+
+            <!-- Complete Auto-Capture Diagnostic Report Section -->
+            <div id="capture-report-section" class="capture-report-section" style="display: none;">
+                <div class="capture-report-header">
+                    <div>
+                        <h4>📋 Complete Webcam &amp; Live Capture Diagnostic Report</h4>
+                        <p id="capture-report-meta" class="capture-report-meta">Live session snapshots &amp; consolidated spray prescriptions</p>
+                    </div>
+                    <div class="capture-export-actions">
+                        <a href="/api/drone/capture/report?format=html" target="_blank" class="btn-secondary btn-compact">🖨️ Open Printable HTML Report</a>
+                        <a href="/api/drone/capture/report?format=csv" download="soybean_capture_report.csv" class="btn-secondary btn-compact">📊 Export CSV Log</a>
+                        <a href="/api/drone/capture/report?format=json" target="_blank" class="btn-secondary btn-compact">🧾 View JSON</a>
+                    </div>
+                </div>
+                <div id="capture-kpi-grid" class="capture-kpi-grid"></div>
+                <div id="capture-breakdown-wrap" class="capture-breakdown-wrap"></div>
+                <div id="capture-gallery" class="capture-gallery"></div>
             </div>
         </div>
 
